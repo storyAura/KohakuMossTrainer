@@ -17,7 +17,7 @@ uvicorn) is part of the `cuda` / `xpu` install sets; elsewhere
 | page | does | command-line equivalent |
 | --- | --- | --- |
 | 训练 (train) | algo / data / VRAM / precision layers, knob overrides, datasets; data preparation; train | `kohakumoss-config new train`, `scripts/data/*.py`, `scripts/train/moss.py` |
-| 出图 / 导出 (tools) | sampling with adapters; exporting a checkpoint | `scripts/sample/sample.py`, `scripts/export/export.py` |
+| 出图 / 导出 (tools) | sampling with adapters; exporting a checkpoint; a merged model to ComfyUI int8 | `scripts/sample/sample.py`, `scripts/export/export.py`, `scripts/export/comfy_int8.py` |
 | 队列 (queue) | every job, its progress, stop | - |
 | 产物 (artifacts) | images, `export/` files and `checkpoints/` of a run directory | - |
 | 模型 (models) | whether `models/MOSS-Image-Base` is there; download it | `hf download OpenMOSS-Team/MOSS-Image-Base` |
@@ -49,6 +49,9 @@ as `STEPS`; a fractional value there is rejected). `TARGET_AREA` also takes `W,H
 
 "省内存模式" sets `BASE_PRECISION="int8"` and `SAMPLE_EVERY=0`, the start menu's low-RAM
 option.
+
+A saved form that still carries `EXPORT_FORMATS` (the older spelling) loads as the matching
+`SAVE_FORMAT` / `SAVE_MERGED`.
 
 ## Progress and logs
 

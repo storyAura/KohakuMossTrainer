@@ -28,6 +28,7 @@ from kohakumoss.weights.layout import TEXT, VAE, component_path
 WEBUI_DIR = "configs/user/webui"
 TRAIN_LAYERS = ("algo", "data", "vram", "precision")
 EXPORT = "scripts/export/export.py"
+COMFY_INT8 = "scripts/export/comfy_int8.py"
 LOW_RAM = {"BASE_PRECISION": "int8", "SAMPLE_EVERY": 0}
 NAME_RE = re.compile(r"[\w.-]{1,64}")
 TRUE = ("1", "true", "yes", "on")
@@ -193,9 +194,11 @@ def sample_starter(root: Path, form: dict) -> tuple[Starter, dict]:
     return script_starter(root, SAMPLE, layers, form.get("knobs") or {}, "Web UI.")
 
 
-def export_starter(root: Path, form: dict) -> tuple[Starter, dict]:
-    """Export form {knobs} over the export script's defaults."""
-    return script_starter(root, EXPORT, [], form.get("knobs") or {}, "Web UI.")
+def export_starter(
+    root: Path, form: dict, script: str = EXPORT
+) -> tuple[Starter, dict]:
+    """Export form {knobs} over the defaults of `script` (EXPORT or COMFY_INT8)."""
+    return script_starter(root, script, [], form.get("knobs") or {}, "Web UI.")
 
 
 def check(script: str, knobs: dict) -> list[str]:

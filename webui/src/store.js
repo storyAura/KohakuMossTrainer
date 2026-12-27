@@ -297,13 +297,25 @@ function formValue(field, v, nested) {
   return v
 }
 
+// 老存档的 EXPORT_FORMATS 换算成 SAVE_FORMAT / SAVE_MERGED(同后端 from_export_formats)
+function withSaveFormat(knobs, full) {
+  const old = [knobs.EXPORT_FORMATS ?? []].flat().join(',').split(',').map(s => s.trim()).filter(Boolean)
+  if (!old.length || 'SAVE_FORMAT' in knobs) return knobs
+  const comfy = old.includes('comfy') || old.includes('merged')
+  const hf = old.includes('lycoris') || old.includes('diffusers')
+  return {
+    ...knobs, SAVE_FORMAT: comfy && hf ? 'both' : (hf ? 'hf' : 'comfy'),
+    SAVE_MERGED: !full && (old.includes('merged') || old.includes('diffusers')),
+  }
+}
+
 // 把一份表单存档写回训练页;认 v2 的 {layers, knobs} 与老版扁平两种格式
 async function applyForm(data, label) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('不是 JSON 对象')
   const nested = !!(data.layers || data.knobs)
-  const knobs = nested ? (data.knobs || {}) : data
   const layers = nested ? (data.layers || {})
     : Object.fromEntries(LAYER_KEYS.filter(k => k in data).map(k => [k, String(data[k])]))
+  const knobs = withSaveFormat(nested ? (data.knobs || {}) : data, layers.algo === 'full')
   store.layers = { ...store.layers, ...layers }
   store.dirty = {}
   await recompose()

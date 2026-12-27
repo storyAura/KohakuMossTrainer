@@ -1,5 +1,7 @@
 """Web UI form coercion, config composition and job log parsing (model-free)."""
 
+import re
+
 import pytest
 
 from kohakumoss.cli.config.validate import TRAIN, compose, repo_root
@@ -89,6 +91,37 @@ def test_train_starter_layers_and_datasets():
     assert knobs == compose(root, TRAIN, st.layers, st.own)
     with pytest.raises(forms.FormError):
         forms.train_starter(root, {**form, "layers": {**LAYERS, "algo": "nope"}})
+
+
+def test_form_fields_are_current_knobs():
+    root = repo_root()
+    text = (root / "webui/src/fields.js").read_text(encoding="utf-8")
+    tops = {key.partition(".")[0] for key in re.findall(r"key: '([A-Z][\w.]*)'", text)}
+    knobs = compose(root, TRAIN, [], {})
+    assert len(tops) > 60 and tops <= set(knobs)
+    assert "EXPORT_FORMATS" not in tops
+
+
+def test_new_knobs_reach_the_config():
+    values = {
+        "RUN_NAME": "t2",
+        "SAVE_FORMAT": "hf",
+        "INT8_COMPUTE": "true",
+        "INT8_DGRAD": "",
+        "STREAM_LOSS": '{"peak": {"weight": 0.02}}',
+        "OUTLIER_DECAY": "",
+    }
+    _, knobs = forms.train_starter(repo_root(), {"layers": LAYERS, "knobs": values})
+    assert knobs["SAVE_FORMAT"] == "hf" and knobs["INT8_COMPUTE"] is True
+    assert knobs["INT8_DGRAD"] is None and knobs["OUTLIER_DECAY"] == {}
+    assert knobs["STREAM_LOSS"] == {"peak": {"weight": 0.02}}
+
+
+def test_int8_starter():
+    form = {"knobs": {"WEIGHTS": "m.safetensors", "OUT": "o.safetensors"}}
+    st, knobs = forms.export_starter(repo_root(), form, forms.COMFY_INT8)
+    assert st.script == forms.COMFY_INT8 and st.own == form["knobs"]
+    assert knobs["SAVE_DTYPE"] == "bf16"
 
 
 def test_parse_progress():

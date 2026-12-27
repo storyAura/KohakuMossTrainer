@@ -29,7 +29,7 @@ export const GROUPS = [
       { label: 'DiT 文件', key: 'TRANSFORMER', type: 'path', suggest: 'diffusion_models', ph: '自动', hint: '留空按 WEIGHTS 自动找;也可填路径' },
       { label: '文本编码器', key: 'TEXT_ENCODER', type: 'path', suggest: 'text_encoders', ph: '自动', hint: '留空按 WEIGHTS 自动找;也可填路径' },
       { label: 'VAE', key: 'VAE', type: 'path', suggest: 'vae', ph: '自动', hint: '留空按 WEIGHTS 自动找;也可填路径' },
-      { label: '文本编码器放置', key: 'TEXT_ENCODE.memory', type: 'select', options: opt('auto', 'resident', 'offload', 'stream') },
+      { label: '文本编码器放置', key: 'TEXT_ENCODE.memory', type: 'select', options: opt('auto', 'resident', 'offload', 'ring') },
       { label: '训练 text refiner', key: 'TRAIN_TEXT_REFINER', type: 'toggle' },
     ],
   },
@@ -86,6 +86,9 @@ export const GROUPS = [
       { label: 'EMA', key: 'EMA', type: 'num', hint: '0 = 关闭' },
       { label: '随机种子', key: 'SEED', type: 'num' },
       { label: '衰减规则', key: 'WD_RULES', type: 'select', options: opt('moss', 'none', 'all') },
+      { label: '衰减目标', key: 'WD_TARGET', type: 'select', options: opt('zero', 'start'), hint: 'start = 往训练开始时的权重拉,而不是往 0 拉;仅全量微调,内存方案选 speed 或 auto' },
+      { label: '离群权重衰减', key: 'OUTLIER_DECAY', type: 'json', hint: '压住过大的权重;仅全量微调,内存方案选 speed 或 auto;如 {"rate": 5.0, "cap": 16.0}' },
+      { label: '步同步', key: 'STEP_SYNC', type: 'select', options: opt('step', 'deferred'), hint: 'deferred = 少等显卡、更快;需要 EMA = 0' },
     ],
   },
   {
@@ -95,7 +98,17 @@ export const GROUPS = [
       { label: '损失函数', key: 'LOSS', type: 'select', options: opt('mse', 'huber', 'l1') },
       { label: '损失加权', key: 'WEIGHTING', type: 'select', options: opt('none', 'x0', 'eps') },
     ],
-    adv: [{ label: '时间步参数', key: 'TIMESTEP_KWARGS', type: 'json' }],
+    adv: [
+      { label: '时间步参数', key: 'TIMESTEP_KWARGS', type: 'json' },
+      { label: '残差流惩罚', key: 'STREAM_LOSS', type: 'json', hint: '抑制数值尖峰,对 fp16 有用;如 {"peak": {"weight": 0.02}},可选项 concentration / peak / rms / write' },
+      { label: '惩罚探针间隔', key: 'STREAM_LOSS_PROBE', type: 'num', hint: '每 N 步记录各惩罚项的梯度;0 = 关闭' },
+      { label: '蒸馏教师', key: 'TEACHER', type: 'path', ph: '留空 = 关闭', hint: '让模型同时向一个冻结的老师学;weights = 用本次的底模当老师,也可填 DiT 文件路径。要把蒸馏权重设成大于 0' },
+      { label: '蒸馏权重', key: 'DISTILL_WEIGHT', type: 'num', hint: '向老师学的力度;填了蒸馏教师才能大于 0' },
+      { label: '数据损失权重', key: 'HARD_WEIGHT', type: 'num', hint: '向数据集学的力度,默认 1' },
+      { label: '蒸馏加权', key: 'DISTILL_WEIGHTING', type: 'select', options: [{ v: '', label: '同损失加权' }, ...opt('none', 'x0', 'eps')] },
+      { label: '教师精度', key: 'TEACHER_PRECISION', type: 'select', options: opt('auto', 'compute', 'int8', 'fp8', 'fp8_compute', 'mxfp8') },
+      { label: '教师残差流', key: 'TEACHER_STREAM', type: 'select', options: opt('compute', 'fp32') },
+    ],
   },
   {
     key: 'memory', eyebrow: 'MEMORY', title: '显存与速度',
@@ -105,6 +118,8 @@ export const GROUPS = [
       { label: '编译', key: 'COMPILE', type: 'select', options: opt('off', 'block', 'model') },
     ],
     adv: [
+      { label: 'int8 底模用 int8 计算', key: 'INT8_COMPUTE', type: 'select', options: [{ v: '', label: '默认(关)' }, { v: 'true', label: '开' }, { v: 'false', label: '关' }], hint: '底模是 int8 时,乘法也用 int8 做' },
+      { label: 'int8 输入梯度', key: 'INT8_DGRAD', type: 'select', options: [{ v: '', label: '默认(int8)' }, ...opt('int8', '16bit')], hint: '仅 int8 计算打开时生效' },
       { label: '内核调优', key: 'TUNE', type: 'select', options: opt('table', 'off') },
       { label: '内核选择', key: 'KERNELS', type: 'json', hint: '如 {"attention_varlen": "triton"}' },
     ],
@@ -122,6 +137,9 @@ export const GROUPS = [
     adv: [
       { label: '种子', key: 'SAMPLE_SEEDS', type: 'list' },
       { label: 'Shift', key: 'SAMPLE_SHIFT', type: 'num' },
+      { label: '开训前先采样', key: 'SAMPLE_AT_START', type: 'toggle', hint: '第 0 步先出一组图,方便和训练后对比' },
+      { label: '每批提示词数', key: 'SAMPLE_BATCH', type: 'num', hint: '一次一起画几条;0 = 全部一起' },
+      { label: '拼图每行张数', key: 'SAMPLE_COLUMNS', type: 'num', hint: '每次采样另拼一张大图;0 = 不拼' },
     ],
   },
   {
@@ -129,10 +147,16 @@ export const GROUPS = [
     fields: [
       { label: '每 N 步保存', key: 'SAVE_EVERY', type: 'num' },
       { label: '保留最近 N 个', key: 'KEEP_LAST', type: 'num' },
-      { label: '导出格式', key: 'EXPORT_FORMATS', type: 'list', hint: 'comfy, lycoris, merged, diffusers' },
-      { label: '从检查点恢复', key: 'RESUME', type: 'text', ph: 'latest 或检查点目录' },
+      { label: '导出格式', key: 'SAVE_FORMAT', type: 'select', options: [{ v: 'comfy', label: 'comfy(ComfyUI)' }, { v: 'hf', label: 'hf(diffusers)' }, { v: 'both', label: 'both(两种都要)' }, { v: 'none', label: 'none(不导出)' }] },
+      { label: '同时导出合并模型', key: 'SAVE_MERGED', type: 'toggle', hint: '把适配器并进底模,另存一个完整模型;体积很大' },
+      { label: '从检查点恢复', key: 'RESUME', type: 'text', ph: 'latest 或检查点目录', hint: '接着上次的步数继续练' },
+      { label: '从旧权重开始', key: 'INIT_FROM', type: 'path', ph: '检查点目录', hint: '拿别的运行的成果当起点,步数从 0 重新算' },
     ],
-    adv: [{ label: '每 N 分钟保存', key: 'SAVE_MINUTES', type: 'num' }],
+    adv: [
+      { label: '每 N 分钟保存', key: 'SAVE_MINUTES', type: 'num' },
+      { label: '检查点里也放导出', key: 'CHECKPOINT_EXPORT', type: 'toggle', hint: '关掉可省硬盘' },
+      { label: '合并 q/k/v 键', key: 'SAVE_FUSED_QKV', type: 'toggle', hint: '仅 comfy 格式:三份键写成一份' },
+    ],
   },
   {
     key: 'logging', eyebrow: 'LOGGING', title: '日志',
@@ -141,7 +165,9 @@ export const GROUPS = [
       { label: '项目名', key: 'PROJECT', type: 'text' },
       { label: '每 N 步打印', key: 'LOG_EVERY', type: 'num' },
     ],
-    adv: [],
+    adv: [
+      { label: '指标详细度', key: 'METRICS_LEVEL', type: 'select', options: opt('train', 'bench', 'debug'), hint: '越往后,Loss 页能看的曲线越多' },
+    ],
   },
 ]
 

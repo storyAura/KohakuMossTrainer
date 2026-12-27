@@ -281,6 +281,19 @@ async def export_job(req: ScriptForm):
     )
 
 
+@app.post("/api/v1/jobs/int8")
+async def int8_job(req: ScriptForm):
+    try:
+        st, knobs = forms.export_starter(ROOT, req.model_dump(), forms.COMFY_INT8)
+    except forms.FormError as err:
+        raise _form_error(err)
+    if not knobs["WEIGHTS"] or not knobs["OUT"]:
+        raise HTTPException(422, "WEIGHTS and OUT are required")
+    path = forms.write(ROOT, st, forms.config_path(ROOT, _unique("int8")))
+    args = KOGINE + forms.command(forms.COMFY_INT8, path, ROOT)
+    return _submit("export", f"int8 -> {knobs['OUT']}", args, config=str(path))
+
+
 @app.post("/api/v1/jobs/doctor")
 async def doctor_job():
     return _submit(
