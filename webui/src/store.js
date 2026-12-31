@@ -5,7 +5,7 @@ import { KNOB_FIELDS, display, submitted } from './fields.js'
 import { initialWatch, startWatching } from './watch.js'
 
 const ACTIVE = ['queued', 'running', 'cancelling']
-const KIND_LABEL = { train: '训练', sample: '出图', export: '导出', doctor: '环境体检', download: '下载模型' }
+const KIND_LABEL = { train: '训练', sample: '出图', export: '导出', doctor: '环境体检', download: '下载模型', update: '更新' }
 
 // 作业类型的中文名:数据准备的几个步骤统称「准备数据」
 export const kindLabel = kind => KIND_LABEL[kind] || (kind?.startsWith('data:') ? '准备数据' : kind || '')
@@ -14,6 +14,7 @@ const SAMPLE_POLL_MS = 20000
 const CHECK_DELAY_MS = 600
 const THEME_KEY = 'kohakumoss.theme'
 const THEMES = ['system', 'light', 'dark']
+const STASH_KEY = 'kohakumoss.form'
 
 export const store = reactive({
   theme: 'light', themePref: 'system', page: 'train', narrow: false, railTab: 'progress',
@@ -26,6 +27,7 @@ export const store = reactive({
   adv: {}, collapsed: {}, problems: [], warnings: [], checking: false, checkError: '', banner: null,
   // 当前一组作业(准备数据 → 训练)
   status: 'idle', stage: '', jobId: '', jobs: [], runDir: '', exit: null,
+  restartPid: 0, // 更新成功后等服务重启:旧服务的进程号,0 = 没在等
   step: 0, totalSteps: 0, loss: null, lr: null, series: [], samples: [], startedAt: 0, elapsed: 0,
   queue: [], presets: [], runs: [], watch: initialWatch(), weightDirs: [], weightFiles: {},
   logs: [], seq: 0, toasts: [], tSeq: 0, modal: null, configText: '', configPath: '',
@@ -217,9 +219,10 @@ function onEvent(job, ev) {
   handles[job.job_id]?.close()
   delete handles[job.job_id]
   if (ev.status === 'failed') {
-    store.exit = { line: kindLabel(job.kind) + ' · 退出码 ' + (ev.exit_code ?? '?'), tail: ev.stderr_tail || [] }
+    store.exit = { code: ev.exit_code, line: kindLabel(job.kind) + ' · 退出码 ' + (ev.exit_code ?? '?'), tail: ev.stderr_tail || [] }
     toast('error', kindLabel(job.kind) + '失败 · 退出码 ' + (ev.exit_code ?? '?'))
   }
+  if (job.kind === 'update' && ev.status === 'succeeded') store.restartPid = store.env.pid
   if (store.jobs.every(j => TERMINAL.includes(j.status))) finishRun()
 }
 
@@ -433,6 +436,27 @@ export async function loadEnv() {
   } catch {
     store.env = { ...store.env, backend: false }
   }
+  if (store.restartPid && store.env.backend && store.env.pid !== store.restartPid) reloadUpdated()
+}
+
+// 更新后的服务起来了:刷新页面换上新版,没保存的表单先存着,init 里再填回来
+function reloadUpdated() {
+  try {
+    sessionStorage.setItem(STASH_KEY, JSON.stringify({ ...trainForm(), prepare: store.prepare }))
+  } catch { /* 隐私模式 */ }
+  location.reload()
+}
+
+async function restoreForm() {
+  try {
+    const text = sessionStorage.getItem(STASH_KEY)
+    if (!text) return
+    sessionStorage.removeItem(STASH_KEY)
+    await applyForm(JSON.parse(text), '更新前填写的内容')
+    store.page = 'env'
+  } catch (err) {
+    toast('error', '没能恢复更新前的表单 · ' + err.message)
+  }
 }
 
 // 本机找到的权重目录(WEIGHTS 下拉框的候选)
@@ -489,6 +513,7 @@ export async function init() {
   loadWeightDirs()
   store.layers = { ...store.layers, vram: vramLayer() }
   await recompose()
+  await restoreForm()
   if (!store.form.RUN_NAME) store.form = { ...store.form, RUN_NAME: 'my-lora' }
   watch(() => [store.form, store.layers, store.datasets, store.lowRam], scheduleCheck, { immediate: true })
   watch(() => store.form.WEIGHTS, loadWeightFiles, { immediate: true })

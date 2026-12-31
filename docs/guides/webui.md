@@ -22,7 +22,7 @@ uvicorn) is part of the `cuda` / `xpu` install sets; elsewhere
 | 产物 (artifacts) | images, `export/` files and `checkpoints/` of a run directory | - |
 | 模型 (models) | whether `models/MOSS-Image-Base` is there; download it | `hf download OpenMOSS-Team/MOSS-Image-Base` |
 | 预设 (presets) | save / load the whole train form | - |
-| 环境 (environment) | GPUs, package versions, the doctor | `kohakumoss-doctor` |
+| 环境 (environment) | update to the latest version ([Updating](#updating)), GPUs, package versions, the doctor | `python -m kohakumoss.webui.update`, `kohakumoss-doctor` |
 
 ## How a form becomes a run
 
@@ -84,6 +84,37 @@ last `training from step S to N` line of `log.txt`, scanned incrementally. Rows 
 every `METRICS_EVERY` steps, so the curve of a watched run is as dense as that knob.
 With no web UI job running, the card follows the newest running run (else the newest
 run); picking a run in its list pins it.
+
+## Updating
+
+The 版本更新 card on the 环境 page checks for updates when it opens
+(`GET /api/v1/update`: `git fetch origin`, then the commits the clone lacks) and updates
+with one click (`POST /api/v1/jobs/update`, a job running `python -m
+kohakumoss.webui.update --live`). It needs a git clone. The source is the current
+branch's upstream when that is on `origin`, else `origin`'s default branch, so a local
+branch with its own commits follows the official repository.
+
+1. `git merge` brings the new commits in; commits of the clone stay, and so do
+   uncommitted edits in files the update does not touch. Files git ignores (`configs/user/`,
+   `models/`, `runs/`) are never touched.
+2. When `pyproject.toml` changed, the missing packages are installed from the index of the
+   installed torch build. The command-line entry points themselves are not reinstalled; a
+   new one needs the install helper.
+3. When `webui/` changed, the pages are rebuilt with npm; without Node.js they keep their
+   old version and the update goes on.
+4. The server ends and starts itself again on the same address; the page reloads once the
+   new process answers and gets its unsaved form back.
+
+A step that fails, or a stop, puts the code back at the version before the update:
+
+| exit code | why | what to do |
+| --- | --- | --- |
+| 3 | commits of the clone and the update change the same lines | merge by hand |
+| 4 | uncommitted edits in a file the update changes, or an unfinished merge | commit or undo them |
+| 5 | an installed package must be replaced; Windows cannot replace files the running server has loaded, and a half-done replacement breaks the environment | close the web UI and use `start.bat` -> menu item 10, the same update without a running server |
+
+An update is refused while a job or a training run is active, and no job is accepted
+between its start and the restart.
 
 ## Weights picker
 

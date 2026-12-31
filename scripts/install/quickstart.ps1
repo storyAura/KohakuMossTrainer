@@ -1,4 +1,4 @@
-﻿# Quick start menu (Chinese), launched by start.bat: install, doctor, config wizard, weights, data caches, training, sampling, shell, web UI.
+﻿# Quick start menu (Chinese), launched by start.bat: install, doctor, config wizard, weights, data caches, training, sampling, shell, web UI, update.
 # Usage: double-click start.bat, or powershell -ExecutionPolicy Bypass -File scripts\install\quickstart.ps1
 $Root = Resolve-Path (Join-Path $PSScriptRoot "..\..")
 $Venv = Join-Path $Root ".venv"
@@ -134,7 +134,8 @@ while ($true) {
     Write-Host "  7. 打开命令行窗口  (工具箱已激活)"
     Write-Host "  8. 网页界面        (kohakumoss-webui，浏览器里完成以上全部)"
     Write-Host "  9. 退出"
-    $pick = Read-Host "请输入 1-9 后按回车"
+    Write-Host " 10. 更新到最新版    (先关闭网页界面和正在跑的训练)"
+    $pick = Read-Host "请输入 1-10 后按回车"
     switch ($pick.Trim()) {
         "1" { kohakumoss-doctor }
         "2" { kohakumoss-config wizard }
@@ -151,6 +152,10 @@ while ($true) {
             kohakumoss-webui
         }
         "9" { exit 0 }
-        default { Write-Note "没看懂 `"$pick`"，请输入 1 到 9 之间的数字。" }
+        "10" {
+            Invoke-Native "更新" "python" @("-m", "kohakumoss.webui.update")
+            if ($LASTEXITCODE -eq 0) { Write-Note "更新完成，重新打开 start.bat 后生效。" }
+        }
+        default { Write-Note "没看懂 `"$pick`"，请输入 1 到 10 之间的数字。" }
     }
 }

@@ -1,8 +1,9 @@
 <script setup>
-// 环境:GPU(nvidia-smi)、关键包版本,以及完整体检(kohakumoss-doctor,输出在终端)。
+// 环境:版本更新、GPU(nvidia-smi)、关键包版本,以及完整体检(kohakumoss-doctor,输出在终端)。
 import { computed } from 'vue'
 import { store, submitJob, togglePin } from '../store.js'
 import Icon from '../components/Icon.vue'
+import UpdateCard from '../components/UpdateCard.vue'
 
 const gpuRows = computed(() => (store.env.gpus || []).map((g, i) => ({
   k: 'gpu ' + i,
@@ -34,6 +35,7 @@ async function doctor() {
       <h1 class="h1">环境</h1>
       <button @click="doctor" class="btn btn-lg btn-primary" :disabled="!store.env.backend"><Icon name="activity" :size="15" />环境体检</button>
     </div>
+    <UpdateCard />
     <div class="grid">
       <section v-for="c in cards" :key="c.title" class="card card-pad">
         <div class="title"><Icon :name="c.icon" :size="16" /><h2 class="h2">{{ c.title }}</h2></div>

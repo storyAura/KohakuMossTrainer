@@ -1,5 +1,5 @@
 """Web UI server: config forms, jobs (data preparation, training, sampling, export,
-doctor, weights download), run artifacts and the built front end (webui/dist).
+doctor, weights download, update), run artifacts and the built front end (webui/dist).
 
     kohakumoss-webui [--host 127.0.0.1] [--port 8787] [--no-browser]
 """
@@ -27,8 +27,8 @@ from kohakumoss.cli.config import presets
 from kohakumoss.cli.config.starter import DATA_SCRIPTS
 from kohakumoss.cli.config.validate import SAMPLE, TRAIN, repo_root, warnings_of
 from kohakumoss.memory.profiles import ORDER as PROFILE_ORDER
-from kohakumoss.webui import forms, runs, weights
-from kohakumoss.webui.jobs import Job, manager
+from kohakumoss.webui import forms, runs, update, weights
+from kohakumoss.webui.jobs import TERMINAL, Job, manager
 
 ROOT = repo_root()
 WEIGHTS = "models/MOSS-Image-Base"
@@ -130,6 +130,7 @@ def environment():
         "gpus": _gpus(),
         "python": sys.version.split()[0],
         "platform": sys.platform,
+        "pid": os.getpid(),
         "packages": {name: _version(name) for name in PACKAGES},
         "weights": WEIGHTS,
         "weights_ready": (ROOT / WEIGHTS / "transformer").is_dir(),
@@ -205,6 +206,9 @@ def _unique(prefix: str) -> str:
 
 
 def _submit(kind: str, note: str, args: list[str], **extra) -> dict:
+    updates = (j for j in manager.jobs.values() if j.kind == "update")
+    if any(j.status not in ("failed", "cancelled") for j in updates):
+        raise HTTPException(409, "updating: the web UI restarts when it is done")
     job = manager.submit(Job(kind, note, args, ROOT, **extra))
     return job.summary()
 
@@ -309,6 +313,36 @@ async def download_job(req: DownloadForm):
     args = [hf, "download", WEIGHTS_REPO, "--local-dir", WEIGHTS]
     env = {"HF_ENDPOINT": MIRROR} if req.mirror else {}
     return _submit("download", WEIGHTS_REPO, args, env=env)
+
+
+@app.get("/api/v1/update")
+def update_status():
+    try:
+        return update.status(ROOT)
+    except update.UpdateError as err:
+        raise HTTPException(409, str(err))
+
+
+async def _restart_after(job_id: str) -> None:
+    """End this server once the update succeeded; main() starts the new version."""
+    job = manager.jobs[job_id]
+    while job.status not in TERMINAL:
+        await asyncio.sleep(0.5)
+    if job.status == "succeeded":
+        await asyncio.sleep(1)  # the page reads the final status first
+        app.state.restart = True
+        app.state.server.should_exit = True
+
+
+@app.post("/api/v1/jobs/update")
+async def update_job():
+    training = any(r["live"] for r in list_runs()["runs"])
+    if training or any(j.status not in TERMINAL for j in manager.jobs.values()):
+        raise HTTPException(409, "a job is running: update when it has finished")
+    args = [sys.executable, "-m", "kohakumoss.webui.update", "--live"]
+    job = _submit("update", "", args)
+    app.state.restarter = asyncio.create_task(_restart_after(job["job_id"]))
+    return job
 
 
 @app.get("/api/v1/jobs")
@@ -445,7 +479,23 @@ def main(argv: list[str] | None = None) -> None:
     if not args.no_browser:
         threading.Timer(1.5, webbrowser.open, [url]).start()
     print(f"KohakuMoss web UI on {url}")
-    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+    config = uvicorn.Config(
+        app,
+        host=args.host,
+        port=args.port,
+        log_level="warning",
+        timeout_graceful_shutdown=3,
+    )
+    app.state.server, app.state.restart = uvicorn.Server(config), False
+    app.state.server.run()
+    if app.state.restart:
+        print("KohakuMoss web UI: restarting with the new version", flush=True)
+        again = [sys.executable, "-m", "kohakumoss.webui.server", "--no-browser"]
+        again += ["--host", args.host, "--port", str(args.port)]
+        try:
+            sys.exit(subprocess.call(again))
+        except KeyboardInterrupt:
+            pass
 
 
 if __name__ == "__main__":
