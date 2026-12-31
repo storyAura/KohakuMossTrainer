@@ -74,7 +74,12 @@ def coerce(value, old):
             items = [coerce(i, old[0]) if old else i for i in items if i != ""]
             return tuple(items) if isinstance(old, tuple) else items
         case dict():
-            return value if isinstance(value, dict) else json.loads(value or "{}")
+            table = value if isinstance(value, dict) else json.loads(value or "{}")
+            if not isinstance(table, dict):
+                return table
+            # text typed into a known key takes that key's type
+            typed = {k for k, v in table.items() if isinstance(v, str) and k in old}
+            return {k: coerce(v, old[k]) if k in typed else v for k, v in table.items()}
         case None:
             text = str(value).strip()
             if not text:

@@ -47,6 +47,12 @@ Number fields take scientific notation (`1e-4`, and `1e4` for whole-number knobs
 as `STEPS`; a fractional value there is rejected). `TARGET_AREA` also takes `W,H`
 (`1536,1536`, or `1536x1536`), sent as the product W x H; a square area shows as `W,W`.
 
+The 网络 card lists each `ALGO_KWARGS` key the chosen algorithm layer spells out (LoKr:
+`factor`, `full_matrix`, `decompose_both`, ...) as its own field, right below `ALPHA`. The
+"全部算法参数" editor under the advanced fields shows the same table and takes any other
+LyCORIS argument. Changing the algorithm drops the edits to `ALGO_KWARGS`, since each
+algorithm accepts different arguments.
+
 "省内存模式" sets `BASE_PRECISION="int8"` and `SAMPLE_EVERY=0`, the start menu's low-RAM
 option.
 

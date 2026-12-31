@@ -9,7 +9,7 @@ import {
 } from '../store.js'
 import { setWatch } from '../watch.js'
 import { fileUrl } from '../api.js'
-import { GROUPS } from '../fields.js'
+import { GROUPS, KWARG_INFO } from '../fields.js'
 import Dropdown from '../components/Dropdown.vue'
 import Icon from '../components/Icon.vue'
 import ParamCard from '../components/ParamCard.vue'
@@ -47,6 +47,33 @@ function optionsOf(f, isLayer) {
 const knobOf = f => (f.special || f.type.startsWith('layer:')) ? '' : f.key.split('.')[0]
 const problemsOf = knob => knob ? store.problems.filter(p => new RegExp('\\b' + escape(knob) + '\\b').test(p)) : []
 
+// 字典旋钮的 JSON 文本 -> 字典;写坏的文本返回 null
+function dictOf(text) {
+  try { return JSON.parse(text || '{}') } catch { return null }
+}
+const hasExtra = knob => {
+  const preset = dictOf(store.defaults[knob]) || {}
+  return Object.keys(dictOf(store.form[knob]) || { '': 0 }).some(k => !(k in preset))
+}
+
+// 预设层在字典旋钮里写出的每个键一行,读写的都是 store.form 里的同一份 JSON。
+// 数字没打完(如 "0.")时先存原文,由后端转换或报错。
+function kwargRows(knob) {
+  const preset = dictOf(store.defaults[knob]) || {}
+  const now = dictOf(store.form[knob]) || preset
+  return Object.entries(preset).map(([key, was]) => {
+    const toggle = typeof was === 'boolean'
+    const put = v => setField(knob, JSON.stringify({ ...now, [key]: v }))
+    return {
+      label: key, hint: '', ...KWARG_INFO[key], flag: knob + '.' + key,
+      value: now[key] ?? '', error: '', dirty: now[key] !== was, preset: String(was), onReset: () => put(was),
+      isNum: !toggle, isOn: toggle && now[key] === true, isOff: toggle && now[key] !== true,
+      onInput: ev => { const t = ev.target.value; put(String(+t) === t ? +t : t) },
+      onToggle: () => put(now[key] !== true),
+    }
+  })
+}
+
 function mkField(f) {
   const isLayer = f.type.startsWith('layer:')
   const v = isLayer ? store.layers[f.key] : (f.special ? store.lowRam : store.form[f.key])
@@ -63,7 +90,7 @@ function mkField(f) {
     label: f.label, flag: isLayer ? 'configs/moss/' + f.key : (f.special ? '' : f.key),
     hint: f.hint || '', ph: f.ph || '', value: v ?? '', options,
     error: problemsOf(knobOf(f)).join(';'),
-    dirty: knob && !!store.dirty[f.key], preset: store.defaults[f.key] ?? '',
+    dirty: knob && !!store.dirty[f.key] && (!f.split || hasExtra(f.key)), preset: store.defaults[f.key] ?? '',
     onReset: knob ? () => resetField(f.key) : null,
     isCombo: !!f.suggest, isPath: type === 'path' && !f.suggest, isJson: type === 'json', isText: type === 'text', isNum: type === 'num', isSelect: type === 'select',
     isArea: type === 'area', isSeg: type === 'seg',
@@ -76,7 +103,7 @@ function mkField(f) {
 const visible = computed(() => GROUPS.filter(d => d.hideFor !== store.layers.algo))
 
 const groups = computed(() => visible.value.map(d => {
-  const fields = d.fields.map(mkField)
+  const fields = d.fields.flatMap(f => f.type === 'kwargs' ? kwargRows(f.key) : [mkField(f)])
   const advFields = d.adv.map(mkField)
   // 高级参数:没手动开关过时,有问题或有改动就展开;手动开关过就听手动的
   const auto = advFields.some(f => f.error || f.dirty)
@@ -94,7 +121,7 @@ const groups = computed(() => visible.value.map(d => {
   }
 }))
 
-const dirtyTotal = computed(() => Object.keys(store.dirty).length)
+const dirtyTotal = computed(() => groups.value.reduce((n, g) => n + g.dirtyCount, 0))
 const attached = computed(() => new Set(groups.value.flatMap(g => [...g.fields, ...g.advFields]).flatMap(f => f.error ? f.error.split(';') : [])))
 const looseProblems = computed(() => store.problems.filter(p => !attached.value.has(p)))
 const check = computed(() => {

@@ -1,8 +1,21 @@
 // 训练表单字段表:key 是 scripts/train/moss.py 的旋钮名(KNOB 或 KNOB.字段),
 // type 决定控件与提交格式:lines=每行一项的列表,list=逗号分隔,json=JSON 文本,
-// layer:<组>=预设层选择(configs/moss/<组>/),其余与 FieldRow 控件同名。
+// layer:<组>=预设层选择(configs/moss/<组>/),kwargs=把字典旋钮在预设层里写出的键逐个铺成行,
+// 其余与 FieldRow 控件同名。
 
 const opt = (...vs) => vs.map(v => ({ v }))
+
+// ALGO_KWARGS 各键(LyCORIS 参数名)的中文名与说明;没登记的键直接显示参数名
+export const KWARG_INFO = {
+  factor: { label: 'Factor 分解系数', hint: 'LoKr 把大矩阵拆成一小一大两块,这里定小块的边长;越小文件越大、学得越细,-1 = 自动拆成接近正方形' },
+  full_matrix: { label: '全矩阵', hint: '两块都不再压缩,此时维度不起作用;维度填得很大(如 10000)时效果等于已打开' },
+  decompose_both: { label: '两块都分解', hint: '小块也按维度压缩;维度够小时才生效,打开全矩阵后无效' },
+  use_tucker: { label: 'Tucker 分解', hint: '只对卷积层起作用' },
+  use_scalar: { label: '可训练缩放', hint: '给每层多加一个可以学习的强度系数' },
+  rank_dropout_scale: { label: 'Rank Dropout 补偿', hint: '随机丢弃后把剩下的按比例放大;Dropout 的 rank 大于 0 时才有用' },
+  constraint: { label: '旋转约束', hint: '限制 OFT 旋转的幅度;0 = 不限制' },
+  rescaled: { label: '可训练缩放', hint: '给 OFT 多加一组可以学习的缩放系数' },
+}
 
 export const GROUPS = [
   {
@@ -60,11 +73,12 @@ export const GROUPS = [
       { label: '注入位置', key: 'PRESET', type: 'select', options: opt('attn', 'attn-mlp', 'full-block', 'all') },
       { label: '维度', key: 'DIM', type: 'num' },
       { label: 'Alpha', key: 'ALPHA', type: 'num' },
+      { key: 'ALGO_KWARGS', type: 'kwargs', special: true },
       { label: 'DoRA', key: 'DORA', type: 'toggle' },
       { label: 'LoRA+ 比例', key: 'LORAPLUS_RATIO', type: 'num', hint: '1.0 = 关闭' },
     ],
     adv: [
-      { label: '算法参数', key: 'ALGO_KWARGS', type: 'json', hint: '如 {"factor": 8}' },
+      { label: '全部算法参数', key: 'ALGO_KWARGS', type: 'json', split: true, hint: '和上面单独列出的几行是同一份数据;没列出的 LyCORIS 参数在这里添加,如 {"rs_lora": true}' },
       { label: 'Dropout', key: 'DROPOUT', type: 'json' },
       { label: '适配器模式', key: 'ADAPTER_MODE', type: 'select', options: opt('bypass', 'merge') },
       { label: '训练 norm', key: 'TRAIN_NORMS', type: 'toggle' },

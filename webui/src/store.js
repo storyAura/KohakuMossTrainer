@@ -94,8 +94,13 @@ export function resetAll() {
   toast('info', '已恢复为预设值')
 }
 
+// 换算法时丢掉 ALGO_KWARGS 的改动:每种算法认的参数不同
 export function setLayer(group, value) {
   store.layers = { ...store.layers, [group]: value }
+  if (group === 'algo') {
+    const { ALGO_KWARGS: _, ...rest } = store.dirty
+    store.dirty = rest
+  }
   recompose()
 }
 

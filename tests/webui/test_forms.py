@@ -4,7 +4,7 @@ import re
 
 import pytest
 
-from kohakumoss.cli.config.validate import TRAIN, compose, repo_root
+from kohakumoss.cli.config.validate import TRAIN, compose, load_knobs, repo_root
 from kohakumoss.webui import forms
 from kohakumoss.webui.jobs import line_kind, parse_progress
 from tests._util.negative import must_fail
@@ -26,6 +26,7 @@ LAYERS = {"algo": "lora", "data": "kohya", "vram": "24g", "precision": "bf16"}
         (["a, b", "c"], [], ["a, b", "c"]),
         ([["512", "640"]], [(1024, 1024)], [(512, 640)]),
         ('{"factor": 8}', {}, {"factor": 8}),
+        ('{"factor": "1e1", "x": "a"}', {"factor": 8}, {"factor": 10, "x": "a"}),
         ("", None, None),
         ("int8", None, "int8"),
     ],
@@ -100,6 +101,24 @@ def test_form_fields_are_current_knobs():
     knobs = compose(root, TRAIN, [], {})
     assert len(tops) > 60 and tops <= set(knobs)
     assert "EXPORT_FORMATS" not in tops
+
+
+def test_algo_kwargs_have_labels_and_reach_the_config():
+    root = repo_root()
+    text = (root / "webui/src/fields.js").read_text(encoding="utf-8")
+    info = text.partition("KWARG_INFO = {")[2].partition("\n}")[0]
+    labelled = set(re.findall(r"^  (\w+): \{ label:", info, re.M))
+    for path in (root / "configs/moss/algo").glob("algo_*.py"):
+        assert set(load_knobs(path).get("ALGO_KWARGS", {})) <= labelled, path.stem
+    form = {
+        "layers": {**LAYERS, "algo": "lokr"},
+        "knobs": {"ALGO_KWARGS": '{"factor": "16", "full_matrix": true}'},
+    }
+    _, knobs = forms.train_starter(root, form)
+    assert knobs["ALGO_KWARGS"] == {"factor": 16, "full_matrix": True}
+    form["knobs"]["ALGO_KWARGS"] = '{"factor": "abc"}'
+    with pytest.raises(forms.FormError):
+        forms.train_starter(root, form)
 
 
 def test_new_knobs_reach_the_config():
